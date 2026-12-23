@@ -1,0 +1,82 @@
+name: P02 Flask MySQL CI/CD GitOps
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
+      - "k8s/overlays/**/kustomization.yaml"
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: "Target environment overlay to update"
+        required: true
+        default: "dev"
+        type: choice
+        options: [dev, qa, perf, uat, pre-prod, prod]
+
+permissions:
+  contents: write
+
+env:
+  DOCKERHUB_REPO: srinutechguru/p02-flask-app
+  TARGET_ENV: ${{ github.event.inputs.target_env || 'dev' }}
+
+jobs:
+  build-scan-push-gitops:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify cryptography & Kustomize build
+        run: |
+          grep -qi "^cryptography" requirements.txt
+          kubectl kustomize "k8s/overlays/${TARGET_ENV}" > /dev/null
+
+      - name: Set image tag
+        id: meta
+        run: |
+          SHORT_SHA=$(echo "${GITHUB_SHA}" | cut -c1-7)
+          echo "tag=v1.0.${GITHUB_RUN_NUMBER}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.DOCKERHUB_REPO }}:${{ steps.meta.outputs.tag }}
+            ${{ env.DOCKERHUB_REPO }}:latest
+
+      - name: Run Trivy vulnerability scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: "${{ env.DOCKERHUB_REPO }}:${{ steps.meta.outputs.tag }}"
+          severity: "HIGH,CRITICAL"
+          exit-code: "0"
+
+      - name: Update Kustomize overlay for ArgoCD
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          cd "k8s/overlays/${TARGET_ENV}"
+          if grep -q "images:" kustomization.yaml; then
+            sed -i -E "s|newTag:.*|newTag: ${{ steps.meta.outputs.tag }}|" kustomization.yaml
+          else
+            printf "\nimages:\n  - name: %s\n    newTag: %s\n" "${{ env.DOCKERHUB_REPO }}" "${{ steps.meta.outputs.tag }}" >> kustomization.yaml
+          fi
+
+          cd "${GITHUB_WORKSPACE}"
+          git add "k8s/overlays/${TARGET_ENV}/kustomization.yaml"
+          git diff --cached --quiet || git commit -m "chore(gitops): deploy ${{ steps.meta.outputs.tag }} to ${TARGET_ENV} [skip ci]"
+          git push
