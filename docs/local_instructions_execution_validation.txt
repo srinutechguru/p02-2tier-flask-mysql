@@ -1,0 +1,99 @@
+================================================================================
+p02-2tier-flask-mysql | LOCAL EXECUTION & VALIDATION GUIDE
+Author: SrinuTechGuru (https://www.srinutechguru.com/)
+================================================================================
+
+1. PREREQUISITES
+----------------
+- Docker Desktop / OrbStack running locally
+- Local Kubernetes cluster (KinD / OrbStack) with Traefik ingress (for K8s tests)
+- curl, jq (optional)
+
+2. SETUP LOCAL ENVIRONMENT FILE (.env)
+--------------------------------------
+Input:
+  cp .env.example .env
+  cat .env
+
+Expected Output:
+  APP_PORT=5005
+  FLASK_ENV=production
+  MYSQL_HOST=p02-mysql
+  MYSQL_PORT=3306
+  MYSQL_DATABASE=flask_db
+  MYSQL_USER=flask_user
+  MYSQL_PASSWORD=FlaskUserPass!2026
+  MYSQL_ROOT_PASSWORD=RootStrongPass!2026
+
+Note: .env is listed in .gitignore and is NEVER committed to GitHub.
+On macOS, APP_PORT=5005 avoids AirPlay Receiver (port 5000) and any service on 5001.
+
+3. BUILD & START DOCKER COMPOSE STACK
+-------------------------------------
+Input:
+  docker compose up -d --build
+
+Sample Output:
+  [+] up 5/5
+   ✔ Image srinutechguru/p02-flask-app:v1.0.0     Built     18.4s
+   ✔ Network p02-2tier-flask-mysql_p02-net        Created    0.0s
+   ✔ Volume p02-2tier-flask-mysql_p02_mysql_data  Created    0.0s
+   ✔ Container p02-mysql                          Healthy   11.0s
+   ✔ Container p02-flask-app                      Started   11.2s
+
+4. VALIDATE CONTAINERS & HEALTH
+-------------------------------
+Input:
+  docker ps -a --filter "name=p02"
+
+Sample Output:
+  CONTAINER ID   IMAGE                                STATUS                   PORTS
+  d395890ef318   srinutechguru/p02-flask-app:v1.0.0   Up 2 minutes (healthy)   0.0.0.0:5005->5000/tcp
+  f63a134bfaa6   mysql:8.0                            Up 2 minutes (healthy)   3306/tcp, 33060/tcp
+
+Input:
+  curl -i http://localhost:5005/health
+
+Sample Output:
+  HTTP/1.1 200 OK
+  Server: gunicorn
+  Content-Type: application/json
+  {"database":"connected","status":"UP"}
+
+5. VALIDATE DATA WRITE & MYSQL PERSISTENCE
+------------------------------------------
+Input:
+  curl -i -X POST -H "Accept: application/json" \
+       -d "new_message=Hello from SrinuTechGuru P02" \
+       http://localhost:5005/submit
+
+Sample Output:
+  HTTP/1.1 201 CREATED
+  {"message":"Hello from SrinuTechGuru P02","status":"SAVED"}
+
+Input:
+  docker exec -it p02-mysql sh -c \
+    'mysql -u root -p"$MYSQL_ROOT_PASSWORD" -e "USE flask_db; SELECT * FROM messages;"'
+
+Sample Output:
+  +----+--------------------------------+---------------------+
+  | id | message                        | created_at          |
+  +----+--------------------------------+---------------------+
+  |  1 | Hello from SrinuTechGuru P02   | 2026-12-23 07:00:00 |
+  +----+--------------------------------+---------------------+
+
+6. BASE64 SECRET ENCODE / DECODE VALIDATION (FOR K8S)
+-----------------------------------------------------
+Input:
+  echo -n 'FlaskUserPass!2026' | base64
+  echo 'Rmxhc2tVc2VyUGFzcyEyMDI2' | base64 --decode && echo ""
+
+Sample Output:
+  Rmxhc2tVc2VyUGFzcyEyMDI2
+  FlaskUserPass!2026
+
+7. CLEANUP
+----------
+- Stop containers (keep MySQL data):   docker compose down
+- Stop containers & wipe MySQL volume: docker compose down -v
+================================================================================

@@ -1,0 +1,9 @@
+# Preview rendered manifests for any environment
+kubectl kustomize k8s/overlays/dev
+kubectl kustomize k8s/overlays/prod
+
+# Deploy directly (without ArgoCD)
+kubectl apply -k k8s/overlays/dev
+
+# Or deploy all 6 environments via ArgoCD GitOps
+kubectl apply -f argocd/applicationset.yaml

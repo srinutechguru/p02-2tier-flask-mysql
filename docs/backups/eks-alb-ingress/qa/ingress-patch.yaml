@@ -1,0 +1,16 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: p02-flask-ingress
+spec:
+  rules:
+    - host: p02-qa.srinutechguru.com   # Change per env: qa, perf, uat, pre-prod, prod
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: p02-flask-svc
+                port:
+                  number: 80
