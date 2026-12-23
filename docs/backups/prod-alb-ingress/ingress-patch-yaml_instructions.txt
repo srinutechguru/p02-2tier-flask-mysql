@@ -1,0 +1,45 @@
+Enable HTTPS with ACM (Recommended for prod)
+Add these two lines to annotations: in k8s/overlays/prod/ingress-patch.yaml (or directly in base if all environments use TLS):
+
+annotations:
+alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+alb.ingress.kubernetes.io/ssl-redirect: "443"
+alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:ap-south-1:<ACCOUNT_ID>:certificate/<CERT_ID>
+
+
+ex: 
+ Create k8s/overlays/prod/ingress-patch.yaml:
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: p02-flask-ingress
+  annotations:
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:ap-south-1:<ACCOUNT_ID>:certificate/<CERT_ID>
+
+
+:wq
+
+Additional info:
+
+Register the patch in k8s/overlays/prod/kustomization.yaml:
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: p02-prod
+
+resources:
+  - ../../base
+
+replicas:
+  - name: flask-app
+    count: 3
+
+patches:
+  - path: ingress-patch.yaml
+
+
+:wq

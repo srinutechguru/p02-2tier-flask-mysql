@@ -1,0 +1,95 @@
+================================================================================
+p02-2tier-flask-mysql | JENKINS + ARGOCD GITOPS EXECUTION & VALIDATION GUIDE
+Author: SrinuTechGuru (https://www.srinutechguru.com/)
+================================================================================
+
+1. CONFIGURE JENKINS CREDENTIALS (MATCHES P01 SETUP)
+----------------------------------------------------
+Path: Manage Jenkins -> Credentials -> System -> Global credentials -> Add Credentials
+
+  1. ID: dockerhub-creds  | Kind: Username with password | srinutechguru Docker Hub login
+  2. ID: github-creds     | Kind: Username with password | GitHub PAT (repo scope)
+  3. ID: sonarqube-token  | Kind: Secret text            | http://localhost:9000 token
+
+Note: Slack Notification plugin is configured once globally under
+  Manage Jenkins -> System -> Slack (Channel: #srinutechguru-cicd).
+  No per-project Slack app or webhook is required.
+
+--------------------------------------------------------------------------------
+2. REGISTER ARGOCD APPLICATIONSET (ONE-TIME)
+----------------------------------------------
+Input:
+  kubectl apply -f argocd/applicationset.yaml
+  kubectl get applications -n argocd | grep p02
+
+Sample Output:
+  p02-dev        Synced   Healthy
+  p02-qa         Synced   Healthy
+  p02-perf       Synced   Healthy
+  p02-uat        Synced   Healthy
+  p02-pre-prod   Synced   Healthy
+  p02-prod       Synced   Healthy
+
+ArgoCD UI: https://192.168.97.202/
+
+--------------------------------------------------------------------------------
+3. CREATE JENKINS GITOPS PIPELINE JOB
+-------------------------------------
+  - New Item -> Name: p02-gitops-pipeline (or p02-flask-mysql-gitops) -> Type: Pipeline
+  - Definition: Pipeline script from SCM -> Git
+  - Repository URL: https://github.com/srinutechguru/p02-2tier-flask-mysql.git
+  - Branch Specifier: */main
+  - Script Path: Jenkinsfile.gitops
+
+--------------------------------------------------------------------------------
+4. EXECUTE PIPELINE
+-------------------
+- Standard Mode (Auto-bump dev tag):
+    Click "Build Now".
+    Stage 8 updates k8s/overlays/dev/kustomization.yaml and pushes to main with [skip ci].
+
+- Parameterized Mode (if parameters are enabled in Jenkinsfile.gitops):
+    Click "Build with Parameters":
+      - TARGET_ENV: dev   (choices: dev, qa, perf, uat, pre-prod, prod)
+      - SKIP_TRIVY: false (uncheck for production promotions)
+
+--------------------------------------------------------------------------------
+5. VALIDATE GITOPS COMMIT, ARGOCD SYNC & HEALTH
+-----------------------------------------------
+5a. Check Git commit created by Jenkins Bot:
+  Input:  git pull origin main && git log -n 1 --oneline
+  Output: a1b2c3d chore(gitops): bump dev image tag to v1.0.<N> [skip ci]
+
+5b. Check running image tag in target namespace:
+  Input:
+    kubectl get deploy p02-flask-app -n p02-dev \
+      -o jsonpath='{.spec.template.spec.containers[0].image}' && echo ""
+  Output:
+    srinutechguru/p02-flask-app:v1.0.<N>
+
+5c. Check Traefik Ingress /health endpoint:
+  Input:  curl -i -H "Host: p02-dev.local" http://localhost/health
+  Output: HTTP/1.1 200 OK {"database":"connected","status":"UP"}
+
+5d. Check Slack notification:
+  #srinutechguru-cicd shows green stage updates and ArgoCD auto-sync alert.
+
+--------------------------------------------------------------------------------
+6. PROMOTE TESTED TAG: DEV -> QA -> PERF -> UAT -> PRE-PROD -> PROD
+-------------------------------------------------------------------
+  ./scripts/promote.sh qa v1.0.<N>
+  git add k8s/overlays/qa/kustomization.yaml
+  git commit -m "chore(gitops): promote v1.0.<N> to qa [skip ci]"
+  git push origin main
+
+(Repeat for perf, uat, pre-prod, and prod.)
+
+--------------------------------------------------------------------------------
+7. SAFE ROLLBACK (WHEN selfHeal: true IS ENABLED)
+-------------------------------------------------
+  git revert <bad_commit_sha> --no-edit
+  git push origin main
+
+Note: ArgoCD detects the revert commit and rolls back automatically while
+keeping automated sync and selfHeal enabled.
+================================================================================

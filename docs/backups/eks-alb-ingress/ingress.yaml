@@ -1,0 +1,33 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: p02-flask-ingress
+  annotations:
+    # ALB provisioning & routing
+    alb.ingress.kubernetes.io/scheme: internet-facing        # Use "internal" for private VPC-only apps
+    alb.ingress.kubernetes.io/target-type: ip                # Required for Fargate & recommended for EKS VPC CNI
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]' # Add {"HTTPS": 443} with certificate-arn for TLS
+
+    # Health check pointing directly to Flask /health (returns HTTP 200 {"status":"UP"})
+    alb.ingress.kubernetes.io/healthcheck-path: /health
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "15"
+    alb.ingress.kubernetes.io/healthcheck-timeout-seconds: "5"
+    alb.ingress.kubernetes.io/healthy-threshold-count: "2"
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: "3"
+    alb.ingress.kubernetes.io/success-codes: "200"
+
+    # Optional: Share a single ALB across all 6 environments (dev -> prod) to save AWS cost
+    alb.ingress.kubernetes.io/group.name: p02-shared-alb
+spec:
+  ingressClassName: alb
+  rules:
+    - host: p02.example.com                                  # Overridden per overlay
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: p02-flask-svc
+                port:
+                  number: 80

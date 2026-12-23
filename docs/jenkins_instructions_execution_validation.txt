@@ -1,0 +1,109 @@
+================================================================================
+p02-2tier-flask-mysql | JENKINS DIRECT CI/CD EXECUTION & VALIDATION GUIDE
+Author: SrinuTechGuru (https://www.srinutechguru.com/)
+================================================================================
+
+This unified guide covers both execution modes for the direct Jenkins pipeline:
+  - Mode A: Local Docker Compose (generates masked .env from Jenkins Credentials)
+  - Mode B: Local KinD Cluster "cka" (SonarQube, Trivy, Kustomize, Slack & 6 Approvals)
+
+--------------------------------------------------------------------------------
+1. CONFIGURE JENKINS CREDENTIALS (ZERO SECRETS IN GIT)
+--------------------------------------------------------------------------------
+Path: Manage Jenkins -> Credentials -> System -> Global credentials -> Add Credentials
+
+A. Common Credentials (Required for Both Modes):
+  1. ID: dockerhub-creds      | Kind: Username with password | Docker Hub login (srinutechguru)
+
+B. Additional Credentials for Mode A (Docker Compose / .env Injection):
+  2. ID: p02-mysql-root-pass  | Kind: Secret text            | Value: RootStrongPass!2026
+  3. ID: p02-mysql-db         | Kind: Secret text            | Value: flask_db
+  4. ID: p02-mysql-user       | Kind: Secret text            | Value: flask_user
+  5. ID: p02-mysql-pass       | Kind: Secret text            | Value: FlaskUserPass!2026
+
+C. Additional Credentials for Mode B (Local KinD "cka" Cluster + SAST):
+  6. ID: sonarqube-token      | Kind: Secret text            | http://localhost:9000 token
+  7. ID: kind-cka-kubeconfig  | Kind: Secret file            | ~/.kube/config (context: kind-cka)
+
+Note: Slack Notification plugin is configured once globally under
+  Manage Jenkins -> System -> Slack (Channel: #srinutechguru-cicd).
+  No per-project Slack app or webhook is required.
+
+--------------------------------------------------------------------------------
+2. CREATE JENKINS PIPELINE JOB
+--------------------------------------------------------------------------------
+  - New Item -> Name: p02-direct-pipeline (or p02-flask-mysql-direct) -> Type: Pipeline
+  - Definition: Pipeline script from SCM -> Git
+  - Repository URL: https://github.com/srinutechguru/p02-2tier-flask-mysql.git
+  - Branch Specifier: */main
+  - Script Path: Jenkinsfile
+
+--------------------------------------------------------------------------------
+3. EXECUTE PIPELINE
+--------------------------------------------------------------------------------
+Click "Build Now".
+
+A. Mode A Flow (Docker Compose + Masked .env):
+  Stage 1: Checkout
+  Stage 2: Pre-Flight Checks (verifies cryptography is in requirements.txt)
+  Stage 3: Build Docker Image (srinutechguru/p02-flask-app:v1.0.<BUILD_NUMBER>)
+  Stage 4: Generate Runtime .env from Jenkins Credentials (with set +x masking)
+  Stage 5: Deploy & Validate (docker compose up -d --build + /health check)
+  Stage 6: Push Image to Docker Hub
+  Post:    rm -f .env (always removes temporary secrets from workspace)
+
+B. Mode B Flow (Local KinD "cka" Cluster + Approval Gates):
+  Stages 1–7 (Automated):
+    1. Checkout
+    2. Python Check (requirements.txt cryptography + app.py syntax)
+    3. SonarQube Scan (http://localhost:9000)
+    4. Validate Kustomize Overlays (dev, qa, perf, uat, pre-prod, prod)
+    5. Build Docker Image (srinutechguru/p02-flask-app:v1.0.<BUILD_NUMBER>)
+    6. Trivy Security Scan (HIGH,CRITICAL)
+    7. Push to Docker Hub (srinutechguru)
+  Stages 8–13 (Pause for Approval in Slack #srinutechguru-cicd & Jenkins UI):
+    dev-manager -> qa-manager -> perf-manager -> uat-manager -> preprod-manager -> prod-manager
+
+--------------------------------------------------------------------------------
+4. VALIDATE PIPELINE EXECUTION
+--------------------------------------------------------------------------------
+A. Sample Jenkins Console Output (Key Lines):
+  Pre-flight checks passed.
+  OK: app.py syntax and requirements.txt valid
+  OK: k8s/overlays/dev ... k8s/overlays/prod
+  Temporary .env generated from Jenkins Credentials.   (Mode A)
+  Health check passed!
+  SUCCESS: srinutechguru/p02-flask-app:v1.0.1 deployed and validated.
+
+B. Mode A Validation (Docker Compose on Jenkins Agent):
+  ls -la .env
+    -> No such file or directory (confirms temporary secret cleanup!)
+  curl -sf http://localhost:5005/health
+    -> {"database":"connected","status":"UP"}
+
+C. Mode B Validation (Local KinD Cluster "cka"):
+  kubectl get pods,svc,pvc -n p02-dev
+  kubectl get pods,svc,pvc -n p02-prod
+  curl -i -H "Host: p02-dev.local" http://localhost/health
+  curl -i -H "Host: p02-prod.local" http://localhost/health
+
+  Expected Response:
+    HTTP/1.1 200 OK
+    {"database":"connected","status":"UP"}
+
+D. Slack Notification Validation:
+  #srinutechguru-cicd displays stage updates, approval prompts, and green
+  deployment confirmations with direct links to the Jenkins build.
+
+--------------------------------------------------------------------------------
+5. IMPORTANT NOTES & TROUBLESHOOTING
+--------------------------------------------------------------------------------
+- GitHub Repo URL: Always use https://github.com/srinutechguru/p02-2tier-flask-mysql.git
+  (do not leave old personal/p01 URLs in Jenkinsfile).
+- Secret Hygiene: In Mode A, set +x prevents password echoes in Jenkins logs,
+  and post { always { sh 'rm -f .env' } } ensures .env is deleted even on failure.
+- Port Conflict on macOS: Keep APP_PORT=5005 in .env / Docker Compose to avoid
+  macOS AirPlay Receiver (port 5000).
+- MySQL 8.0 Auth: Ensure cryptography remains in requirements.txt to prevent
+  HTTP 503 errors from PyMySQL caching_sha2_password authentication.
+================================================================================
