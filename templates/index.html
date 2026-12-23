@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SrinuTechGuru | P02 2-Tier Flask + MySQL</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f4f6f9;
+      color: #1e293b;
+      margin: 0;
+      padding: 2rem;
+    }
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+      background: #ffffff;
+      border-radius: 10px;
+      padding: 2rem;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+    }
+    h1 { margin-top: 0; color: #0f172a; }
+    .subtitle { color: #64748b; margin-bottom: 1.5rem; }
+    form { display: flex; gap: 0.75rem; margin-bottom: 1.5rem; }
+    input[type="text"] {
+      flex: 1;
+      padding: 0.75rem 1rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 1rem;
+    }
+    button {
+      padding: 0.75rem 1.25rem;
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    .error {
+      background: #fef2f2;
+      color: #991b1b;
+      border: 1px solid #fecaca;
+      padding: 0.75rem 1rem;
+      border-radius: 6px;
+      margin-bottom: 1rem;
+    }
+    ul { list-style: none; padding: 0; margin: 0; }
+    li {
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid #e2e8f0;
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    .ts { color: #64748b; font-size: 0.85rem; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>SrinuTechGuru &mdash; P02 Flask + MySQL</h1>
+    <p class="subtitle">2-Tier Containerized App | Docker &bull; Kustomize &bull; Jenkins &bull; ArgoCD</p>
+
+    {% if error %}
+      <div class="error"><strong>Database Error:</strong> {{ error }}</div>
+    {% endif %}
+
+    <form action="/submit" method="POST">
+      <input type="text" name="new_message" placeholder="Enter a message to save in MySQL..." required />
+      <button type="submit">Save</button>
+    </form>
+
+    <h3>Saved Messages ({{ messages | length }})</h3>
+    {% if messages %}
+      <ul>
+        {% for row in messages %}
+          <li>
+            <span>#{{ row.id }} &mdash; {{ row.message }}</span>
+            <span class="ts">{{ row.created_at }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="subtitle">No messages yet. Submit your first message above!</p>
+    {% endif %}
+  </div>
+</body>
+</html>

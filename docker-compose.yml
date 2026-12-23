@@ -1,0 +1,54 @@
+services:
+  p02-mysql:
+    image: mysql:8.0
+    container_name: p02-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    volumes:
+      - p02_mysql_data:/var/lib/mysql
+    networks:
+      - p02-net
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  p02-flask-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: srinutechguru/p02-flask-app:v1.0.0
+    container_name: p02-flask-app
+    restart: unless-stopped
+    depends_on:
+      p02-mysql:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-5005}:5000"
+    environment:
+      MYSQL_HOST: ${MYSQL_HOST:-p02-mysql}
+      MYSQL_PORT: ${MYSQL_PORT:-3306}
+      MYSQL_DB: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    networks:
+      - p02-net
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  p02_mysql_data:
+
+networks:
+  p02-net:
+    driver: bridge
