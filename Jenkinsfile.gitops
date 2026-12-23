@@ -1,0 +1,129 @@
+pipeline {
+    agent any
+
+    parameters {
+        choice(
+            name: 'TARGET_ENV',
+            choices: ['dev', 'qa', 'perf', 'uat', 'pre-prod', 'prod'],
+            description: 'Target Kustomize overlay to update for ArgoCD GitOps'
+        )
+        booleanParam(
+            name: 'SKIP_TRIVY',
+            defaultValue: false,
+            description: 'Skip Trivy vulnerability scan (not recommended for prod)'
+        )
+    }
+
+    environment {
+        DOCKERHUB_REPO = 'srinutechguru/p02-flask-app'
+        GIT_REPO_URL   = 'github.com/srinivas/p02-2tier-flask-mysql.git'
+        IMAGE_TAG      = "v1.0.${BUILD_NUMBER}-${GIT_COMMIT.take(7)}"
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Verify Requirements & Kustomize') {
+            steps {
+                sh '''
+                    grep -qi "^cryptography" requirements.txt || {
+                        echo "ERROR: cryptography missing in requirements.txt"
+                        exit 1
+                    }
+                    kubectl kustomize "k8s/overlays/${TARGET_ENV}" > /dev/null
+                    echo "Kustomize validation passed for ${TARGET_ENV}."
+                '''
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                sh '''
+                    docker build -t "${DOCKERHUB_REPO}:${IMAGE_TAG}" -t "${DOCKERHUB_REPO}:latest" .
+                '''
+            }
+        }
+
+        stage('Trivy Security Scan') {
+            when {
+                expression { return !params.SKIP_TRIVY }
+            }
+            steps {
+                sh '''
+                    if command -v trivy >/dev/null 2>&1; then
+                        trivy image --exit-code 0 --severity HIGH,CRITICAL "${DOCKERHUB_REPO}:${IMAGE_TAG}"
+                    else
+                        echo "WARNING: trivy not installed on agent; skipping scan."
+                    fi
+                '''
+            }
+        }
+
+        stage('Push to Docker Hub') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'dockerhub-creds',
+                    usernameVariable: 'DOCKER_USER',
+                    passwordVariable: 'DOCKER_PASS'
+                )]) {
+                    sh '''
+                        echo "${DOCKER_PASS}" | docker login -u "${DOCKER_USER}" --password-stdin
+                        docker push "${DOCKERHUB_REPO}:${IMAGE_TAG}"
+                        docker push "${DOCKERHUB_REPO}:latest"
+                        docker logout
+                    '''
+                }
+            }
+        }
+
+        stage('Update Kustomize Overlay (GitOps)') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'github-creds',
+                    usernameVariable: 'GIT_USER',
+                    passwordVariable: 'GIT_TOKEN'
+                )]) {
+                    sh '''
+                        git config user.name  "Jenkins GitOps Bot"
+                        git config user.email "srinutechguru@gmail.com"
+
+                        cd "k8s/overlays/${TARGET_ENV}"
+                        if command -v kustomize >/dev/null 2>&1; then
+                            kustomize edit set image "${DOCKERHUB_REPO}=${DOCKERHUB_REPO}:${IMAGE_TAG}"
+                        else
+                            if grep -q "images:" kustomization.yaml; then
+                                sed -i.bak -E "s|newTag:.*|newTag: ${IMAGE_TAG}|" kustomization.yaml
+                                rm -f kustomization.yaml.bak
+                            else
+                                printf "\nimages:\n  - name: %s\n    newTag: %s\n" "${DOCKERHUB_REPO}" "${IMAGE_TAG}" >> kustomization.yaml
+                            fi
+                        fi
+
+                        cd "${WORKSPACE}"
+                        git add "k8s/overlays/${TARGET_ENV}/kustomization.yaml"
+
+                        if git diff --cached --quiet; then
+                            echo "No changes to commit."
+                        else
+                            git commit -m "chore(gitops): deploy ${IMAGE_TAG} to ${TARGET_ENV} [skip ci]"
+                            git push "https://${GIT_USER}:${GIT_TOKEN}@${GIT_REPO_URL}" HEAD:main
+                        fi
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "SUCCESS: ${DOCKERHUB_REPO}:${IMAGE_TAG} pushed and ${TARGET_ENV} overlay updated for ArgoCD."
+        }
+        always {
+            sh 'docker rmi "${DOCKERHUB_REPO}:${IMAGE_TAG}" || true'
+        }
+    }
+}
