@@ -1,0 +1,9 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: p02-flask-pdb
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: p02-flask-app

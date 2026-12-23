@@ -1,0 +1,44 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: p02-flask-mysql-envs
+  namespace: argocd
+spec:
+  generators:
+    - list:
+        elements:
+          - env: dev
+            namespace: p02-dev
+          - env: qa
+            namespace: p02-qa
+          - env: perf
+            namespace: p02-perf
+          - env: uat
+            namespace: p02-uat
+          - env: pre-prod
+            namespace: p02-pre-prod
+          - env: prod
+            namespace: p02-prod
+  template:
+    metadata:
+      name: "p02-{{env}}"
+      labels:
+        app: p02-2tier-flask-mysql
+        env: "{{env}}"
+    spec:
+      project: default
+      source:
+        repoURL: "https://github.com/srinivas/p02-2tier-flask-mysql.git"
+        targetRevision: HEAD
+        path: "k8s/overlays/{{env}}"
+      destination:
+        server: "https://kubernetes.default.svc"
+        namespace: "{{namespace}}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ApplyOutOfSyncOnly=true
+          - ServerSideApply=true

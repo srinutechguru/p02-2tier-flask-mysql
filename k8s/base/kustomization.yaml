@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+
+  # - external-secret.yaml       # AWS EKS: Uncomment this and comment out secret.yaml above
+resources:
+- secret.yaml
+- mysql-pvc.yaml
+- mysql-deployment.yaml
+- mysql-service.yaml
+- flask-deployment.yaml
+- flask-service.yaml
+- ingress.yaml
+
+images:
+- name: srinutechguru/p02-flask-app
+  newTag: v1.0.0
+labels:
+- includeSelectors: true
+  pairs:
+    app.kubernetes.io/part-of: p02-2tier-flask-mysql
+    owner: srinutechguru
