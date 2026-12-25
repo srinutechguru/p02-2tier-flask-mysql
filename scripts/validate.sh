@@ -1,6 +1,3 @@
-##### Run ./scripts/validate.sh (checks all 6 environments) 
-##### Run ./scripts/validate.sh dev (checks a single environment)
-
 #!/usr/bin/env bash
 # ==============================================================================
 # p02-2tier-flask-mysql | Kubernetes Multi-Environment Validator

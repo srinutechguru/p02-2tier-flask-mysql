@@ -1,8 +1,3 @@
-#### Note: Automates every troubleshooting check from your local Docker Compose debugging session (missing .env, missing cryptography, port 5000/5001 hijacks, and MySQL health).
-#### Note: ./scripts/autofix.sh
-
-
-
 #!/usr/bin/env bash
 # ==============================================================================
 # p02-2tier-flask-mysql | Local Troubleshooting & Auto-Fix Script
