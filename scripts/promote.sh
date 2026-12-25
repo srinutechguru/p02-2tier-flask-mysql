@@ -1,6 +1,3 @@
-#### Note: Safely updates the newTag: in a target Kustomize overlay and prints the git diff so you can review before committing and pushing to ArgoCD.
-#### Note: Running kubectl kustomize "${OVERLAY_DIR}" > /dev/null catches any YAML indentation errors before you commit to Git.
-
 #!/usr/bin/env bash
 # ==============================================================================
 # p02-2tier-flask-mysql | Image Tag Promotion Script (GitOps)
